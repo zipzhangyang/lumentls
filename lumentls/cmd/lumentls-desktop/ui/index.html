@@ -680,6 +680,7 @@ document.querySelectorAll(".nav-item").forEach(btn => {
     document.querySelectorAll(".page").forEach(x => x.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById("page-" + btn.dataset.page).classList.add("active");
+    if (btn.dataset.page === "logs") renderLogs();
   };
 });
 

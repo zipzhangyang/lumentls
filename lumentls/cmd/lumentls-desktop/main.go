@@ -96,6 +96,8 @@ func (w *logWriter) Snapshot() []logEntry {
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {
+	// Best-effort write to stderr (fails silently in -H windowsgui builds without a console).
+	_, _ = os.Stderr.Write(p)
 	lines := strings.Split(strings.TrimRight(string(p), "\r\n"), "\n")
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
@@ -169,7 +171,7 @@ func newApp() *App {
 		},
 	}
 	a.load()
-	log.SetOutput(io.MultiWriter(os.Stderr, lw))
+	log.SetOutput(lw)
 	log.Printf("[LumenTLS][Desktop] LumenTLS v2 客户端已就绪 (本地默认监听: %s, 已加载节点: %d)", a.store.DefaultLocal, len(a.store.Nodes))
 	go a.rateLoop()
 	return a
