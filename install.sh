@@ -203,9 +203,16 @@ EOF
 
     open_firewall "${port}" "${dlport}"
     write_systemd
-    systemctl restart lumentls
-    echo -e "${GREEN}LumenTLS v2 安装并启动成功！${NC}"
-    show_node_info
+    systemctl restart lumentls || true
+    sleep 1
+    if systemctl is-active --quiet lumentls; then
+        echo -e "${GREEN}LumenTLS v2 安装并启动成功！${NC}"
+        show_node_info
+    else
+        echo -e "${RED}LumenTLS v2 启动失败，请检查端口占用或下方日志：${NC}"
+        systemctl status lumentls --no-pager || true
+        journalctl -u lumentls -n 20 --no-pager || true
+    fi
 }
 
 modify_config() {
@@ -248,9 +255,16 @@ modify_config() {
 }
 EOF
     open_firewall "${port}" "${dlport}"
-    systemctl restart lumentls
-    echo -e "${GREEN}配置已更新并重启服务！${NC}"
-    show_node_info
+    systemctl restart lumentls || true
+    sleep 1
+    if systemctl is-active --quiet lumentls; then
+        echo -e "${GREEN}配置已更新并重启服务！${NC}"
+        show_node_info
+    else
+        echo -e "${RED}服务重启失败，请检查端口占用或下方日志：${NC}"
+        systemctl status lumentls --no-pager || true
+        journalctl -u lumentls -n 20 --no-pager || true
+    fi
 }
 
 uninstall_all() {
@@ -286,9 +300,9 @@ main_menu() {
             1) install_or_update ;;
             2) modify_config ;;
             3) show_node_info ;;
-            4) systemctl restart lumentls && echo -e "${GREEN}服务已重启${NC}" ;;
-            5) systemctl stop lumentls && echo -e "${YELLOW}服务已停止${NC}" ;;
-            6) systemctl status lumentls --no-pager; journalctl -u lumentls -n 30 --no-pager ;;
+            4) systemctl restart lumentls && echo -e "${GREEN}服务已重启${NC}" || echo -e "${RED}服务重启失败，请按 [6] 查看日志${NC}" ;;
+            5) systemctl stop lumentls || true; echo -e "${YELLOW}服务已停止${NC}" ;;
+            6) systemctl status lumentls --no-pager || true; echo -e "\n${CYAN}--- 最近日志 ---${NC}"; journalctl -u lumentls -n 30 --no-pager || true ;;
             7) uninstall_all ;;
             0) exit 0 ;;
             *) echo -e "${RED}无效选项，请输入 0-7${NC}" ;;
