@@ -198,12 +198,14 @@ func pipeConns(local net.Conn, br *bufio.Reader, st *mux.Stream) {
 				_, _ = st.Write(buf[:n])
 			}
 		}
-		_, _ = io.Copy(st, local)
+		buf := make([]byte, 64*1024)
+		_, _ = io.CopyBuffer(st, local, buf)
 		_ = st.Close()
 	}()
 	go func() {
 		defer wg.Done()
-		_, _ = io.Copy(local, st)
+		buf := make([]byte, 64*1024)
+		_, _ = io.CopyBuffer(local, st, buf)
 		if tc, ok := local.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}

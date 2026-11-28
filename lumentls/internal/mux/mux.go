@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"bufio"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
@@ -19,7 +20,9 @@ const (
 	CmdPadding byte = 4
 
 	FirstPaddingRounds = 8
-	MaxFramePayload    = 16384
+	// Keep 9 + MaxFramePayload <= 16384 so each full frame fits in a single TLS 1.3 record
+	// without spawning a trailing 9-byte runt TLS record.
+	MaxFramePayload = 16000
 )
 
 // Frame wire format: StreamID(4) | Cmd(1) | PayloadLen(2) | PadLen(2) | Payload | Padding
@@ -108,7 +111,7 @@ func newStream(id uint32, sess *Session) *Stream {
 	return &Stream{
 		id:     id,
 		sess:   sess,
-		recvCh: make(chan []byte, 128),
+		recvCh: make(chan []byte, 256),
 		doneCh: make(chan struct{}),
 	}
 }
@@ -305,8 +308,9 @@ func (s *Session) removeStream(id uint32) {
 
 func (s *Session) readLoop() {
 	defer s.Close()
+	br := bufio.NewReaderSize(s.conn, 64*1024)
 	for {
-		f, padLen, err := ReadFrame(s.conn)
+		f, padLen, err := ReadFrame(br)
 		if err != nil {
 			return
 		}

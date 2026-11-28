@@ -195,14 +195,16 @@ func (s *Server) handleConn(conn net.Conn) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			_, _ = io.Copy(remote, st)
+			buf := make([]byte, 64*1024)
+			_, _ = io.CopyBuffer(remote, st, buf)
 			if tc, ok := remote.(*net.TCPConn); ok {
 				_ = tc.CloseWrite()
 			}
 		}()
 		go func() {
 			defer wg.Done()
-			_, _ = io.Copy(st, remote)
+			buf := make([]byte, 64*1024)
+			_, _ = io.CopyBuffer(st, remote, buf)
 			_ = st.Close()
 		}()
 		wg.Wait()

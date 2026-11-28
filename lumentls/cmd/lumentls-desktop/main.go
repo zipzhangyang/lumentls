@@ -248,6 +248,8 @@ func (a *App) pingNode(n Node) {
 
 		tr := &http.Transport{
 			DisableKeepAlives: false,
+			ReadBufferSize:    64 * 1024,
+			WriteBufferSize:   64 * 1024,
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				host, portStr, err := net.SplitHostPort(addr)
 				if err != nil {
