@@ -152,7 +152,10 @@ func (p *ClientPool) reapLoop() {
 		for _, s := range p.sessions {
 			if s.IsClosed() || s.Age() > p.maxAge || s.TotalBytes() > p.maxBytes {
 				go func(old *mux.Session) {
-					time.Sleep(10 * time.Second)
+					// Drain active streams gracefully instead of killing in-flight downloads.
+					for !old.IsClosed() && old.ActiveStreams() > 0 {
+						time.Sleep(2 * time.Second)
+					}
 					_ = old.Close()
 				}(s)
 				continue

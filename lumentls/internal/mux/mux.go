@@ -265,6 +265,12 @@ func (s *Session) IsClosed() bool {
 	return s.closed.Load()
 }
 
+func (s *Session) ActiveStreams() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.streams)
+}
+
 func (s *Session) OpenStream(initialMeta []byte) (*Stream, error) {
 	if s.closed.Load() {
 		return nil, net.ErrClosed
