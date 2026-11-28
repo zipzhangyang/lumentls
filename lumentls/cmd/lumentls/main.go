@@ -1,9 +1,11 @@
 package main
 
 import (
+	"archive/zip"
 	"flag"
 	"fmt"
 	"html"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -133,13 +135,42 @@ func startDownloadHTTP(cfg *config.Config) {
 		w.Header().Set("Content-Disposition", `attachment; filename="LumenTLS.exe"`)
 		http.ServeFile(w, r, exePath)
 	})
+	mux.HandleFunc("/LumenTLS.zip", func(w http.ResponseWriter, r *http.Request) {
+		f, err := os.Open(exePath)
+		if err != nil {
+			http.Error(w, "LumenTLS.exe not found on server", http.StatusNotFound)
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			http.Error(w, "stat failed", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="LumenTLS.zip"`)
+		zw := zip.NewWriter(w)
+		hdr, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return
+		}
+		hdr.Name = "LumenTLS.exe"
+		hdr.Method = zip.Deflate
+		entry, err := zw.CreateHeader(hdr)
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(entry, f)
+		_ = zw.Close()
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>LumenTLS 客户端下载</title>
 <style>body{font-family:system-ui,sans-serif;max-width:680px;margin:48px auto;padding:0 20px;line-height:1.6}
-.btn{display:inline-block;background:#2563eb;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600}
+.btn{display:inline-block;background:#2563eb;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;margin-right:10px}
+.btn2{display:inline-block;background:#0f766e;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600}
 pre{background:#f3f4f6;padding:12px;border-radius:8px;overflow-x:auto}</style></head>
-<body><h2>LumenTLS 客户端下载</h2><p><a class="btn" href="/LumenTLS.exe">下载 Windows 客户端 (LumenTLS.exe)</a></p>
+<body><h2>LumenTLS 客户端下载</h2><p><a class="btn" href="/LumenTLS.zip">下载 ZIP 压缩包 (推荐)</a><a class="btn2" href="/LumenTLS.exe">直接下载 LumenTLS.exe</a></p>
 <p>下载后打开 LumenTLS.exe，点击“导入链接”粘贴以下节点串（请将 &lt;YOUR_SERVER_IP&gt; 替换为当前服务器公网 IP）：</p>
 <pre>%s</pre><p><small>提示：下载完成后建议在服务端脚本菜单关闭下载端口以提升隐蔽性。</small></p></body></html>`, html.EscapeString(share))
 	})
