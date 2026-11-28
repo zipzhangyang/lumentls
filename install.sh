@@ -167,18 +167,62 @@ show_node_info() {
     echo -e "${GREEN}======================================================${NC}\n"
 }
 
+port_in_use_info() {
+    local port="$1"
+    local line=""
+    if command -v ss >/dev/null 2>&1; then
+        line="$(ss -tlnp 2>/dev/null | awk -v p=":${port}$" '$4 ~ p' | grep -v 'users:(("lumentls"' | head -n1 || true)"
+    elif command -v netstat >/dev/null 2>&1; then
+        line="$(netstat -tlnp 2>/dev/null | awk -v p=":${port}$" '$4 ~ p' | grep -v '/lumentls' | head -n1 || true)"
+    fi
+    echo "$line"
+}
+
+prompt_port() {
+    local prompt_text="$1"
+    local default_port="$2"
+    local allow_zero="${3:-0}"
+    local port info proc force_use
+    while true; do
+        read -rp "${prompt_text}" port
+        port="${port:-${default_port}}"
+        if ! [[ "$port" =~ ^[0-9]+$ ]] || [ "$port" -lt 0 ] || [ "$port" -gt 65535 ] || { [ "$allow_zero" != "1" ] && [ "$port" -eq 0 ]; }; then
+            echo -e "${RED}请输入有效的端口号（1-65535）${NC}" >&2
+            continue
+        fi
+        if [ "$port" -eq 0 ]; then
+            echo "0"
+            return
+        fi
+        info="$(port_in_use_info "$port")"
+        if [ -n "$info" ]; then
+            proc="$(echo "$info" | grep -oE 'users:\(\("[^"]+",pid=[0-9]+' | head -n1 | sed -E 's/users:\(\("([^"]+)",pid=([0-9]+)/\1 (PID \2)/' || true)"
+            if [ -n "$proc" ]; then
+                echo -e "${YELLOW}提示：端口 ${port} 当前已被 ${proc} 占用！${NC}" >&2
+            else
+                echo -e "${YELLOW}提示：端口 ${port} 当前已被其他程序占用！${NC}" >&2
+            fi
+            echo -e "${YELLOW}建议更换一个空闲端口（例如 9443、10443、20443），或先停止占用该端口的服务。${NC}" >&2
+            read -rp "是否仍强制使用端口 ${port}? [y/N，默认重新输入]: " force_use
+            if [[ "${force_use:-n}" =~ ^[Yy]$ ]]; then
+                echo "$port"
+                return
+            fi
+            continue
+        fi
+        echo "$port"
+        return
+    done
+}
+
 install_or_update() {
     install_deps
     download_binaries
 
-    read -rp "请输入服务监听端口 [默认 443]: " port
-    port="${port:-443}"
-
-    local sni
+    local port sni dlport
+    port="$(prompt_port "请输入服务监听端口 [默认 443]: " "443" "0")"
     sni="$(choose_sni)"
-
-    read -rp "请输入客户端 LumenTLS.exe 下载端口 [默认 8080，填 0 关闭]: " dlport
-    dlport="${dlport:-8080}"
+    dlport="$(prompt_port "请输入客户端 LumenTLS.exe 下载端口 [默认 8080，填 0 关闭]: " "8080" "1")"
 
     local keys priv pub sid
     keys="$("${BIN_PATH}" -keygen)"
@@ -220,13 +264,11 @@ modify_config() {
         echo -e "${RED}请先执行菜单 [1] 安装 LumenTLS。${NC}"
         return
     fi
-    read -rp "请输入新的监听端口 [默认 443]: " port
-    port="${port:-443}"
-    local sni
+    local port sni regen dlport
+    port="$(prompt_port "请输入新的监听端口 [默认 443]: " "443" "0")"
     sni="$(choose_sni)"
     read -rp "是否重新生成 X25519 密钥与 ShortID? [y/N]: " regen
-    read -rp "请输入客户端下载端口 [填 0 关闭，默认 0]: " dlport
-    dlport="${dlport:-0}"
+    dlport="$(prompt_port "请输入客户端下载端口 [填 0 关闭，默认 0]: " "0" "1")"
 
     local priv pub sid
     if [[ "${regen:-n}" =~ ^[Yy]$ ]]; then
