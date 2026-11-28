@@ -1,0 +1,10 @@
+# Build artifacts
+*.out
+*.log
+*.tmp
+*.key
+*.crt
+*.pem
+config.json
+client.json
+server.json

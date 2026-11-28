@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="system">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>LumenTLS v2</title>
+<style>
+:root {
+  --bg: #f4f6f8;
+  --sidebar: #ffffff;
+  --card: #ffffff;
+  --card-hover: #fafbfc;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --text: #0f172a;
+  --text-2: #64748b;
+  --text-3: #94a3b8;
+  --primary: #2563eb;
+  --primary-soft: rgba(37, 99, 235, 0.10);
+  --primary-card: rgba(37, 99, 235, 0.05);
+  --green: #16a34a;
+  --yellow: #d97706;
+  --red: #dc2626;
+  --chip-bg: #f1f5f9;
+  --input-bg: #f8fafc;
+  --log-bg: #0f172a;
+  --log-text: #cbd5e1;
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    --bg: #141416;
+    --sidebar: #1a1a1e;
+    --card: #1e1e22;
+    --card-hover: #242429;
+    --border: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #e4e4e7;
+    --text-2: #a1a1aa;
+    --text-3: #71717a;
+    --primary: #5b8ff9;
+    --primary-soft: rgba(91, 143, 249, 0.14);
+    --primary-card: rgba(91, 143, 249, 0.08);
+    --green: #22c55e;
+    --yellow: #eab308;
+    --red: #ef4444;
+    --chip-bg: #27272c;
+    --input-bg: #18181b;
+    --log-bg: #101013;
+    --log-text: #d4d4d8;
+    --shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  }
+}
+html[data-theme="dark"] {
+  --bg: #141416;
+  --sidebar: #1a1a1e;
+  --card: #1e1e22;
+  --card-hover: #242429;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #e4e4e7;
+  --text-2: #a1a1aa;
+  --text-3: #71717a;
+  --primary: #5b8ff9;
+  --primary-soft: rgba(91, 143, 249, 0.14);
+  --primary-card: rgba(91, 143, 249, 0.08);
+  --green: #22c55e;
+  --yellow: #eab308;
+  --red: #ef4444;
+  --chip-bg: #27272c;
+  --input-bg: #18181b;
+  --log-bg: #101013;
+  --log-text: #d4d4d8;
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+
+/* Sidebar */
+.sidebar {
+  width: 212px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 12px 14px;
+  flex-shrink: 0;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 18px;
+}
+.brand-icon {
+  width: 32px; height: 32px; border-radius: 9px;
+  background: linear-gradient(135deg, var(--primary), #7c3aed);
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 700; box-shadow: 0 4px 12px rgba(37,99,235,0.28);
+}
+.brand-name { font-size: 16px; font-weight: 700; letter-spacing: -0.3px; }
+.brand-ver {
+  font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+  background: var(--primary-soft); color: var(--primary); margin-left: 4px;
+}
+
+.nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.nav-item {
+  position: relative;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 9px;
+  color: var(--text-2); font-size: 13.5px; font-weight: 500;
+  cursor: pointer; transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  border: none; background: transparent; text-align: left; width: 100%;
+}
+.nav-item:hover { background: var(--chip-bg); color: var(--text); }
+.nav-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.nav-item.active::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--primary);
+}
+.nav-item svg { width: 17px; height: 17px; flex-shrink: 0; }
+
+.side-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.traffic-box {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 11px;
+  display: flex; justify-content: space-between; font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.traffic-col { display: flex; flex-direction: column; gap: 2px; }
+.traffic-lbl { color: var(--text-3); font-size: 10.5px; }
+.traffic-val { font-weight: 600; color: var(--text); }
+
+.sysproxy-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 8px; border-radius: 9px;
+  background: var(--input-bg); border: 1px solid var(--border);
+  font-size: 12.5px; font-weight: 500;
+}
+
+/* Toggle Switch */
+.switch { position: relative; width: 38px; height: 21px; display: inline-block; cursor: pointer; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.slider {
+  position: absolute; inset: 0; background: var(--border-strong);
+  border-radius: 999px; transition: all 0.15s ease;
+}
+.slider::before {
+  content: ""; position: absolute; width: 15px; height: 15px; left: 3px; top: 3px;
+  background: #fff; border-radius: 50%; transition: all 0.15s ease;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+}
+.switch input:checked + .slider { background: var(--primary); }
+.switch input:checked + .slider::before { transform: translateX(17px); }
+
+/* Main Content */
+.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.page { display: none; flex: 1; flex-direction: column; overflow: hidden; padding: 20px 24px; gap: 16px; }
+.page.active { display: flex; }
+
+.page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.page-title { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+
+.stat-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+}
+.stat-card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 15px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.stat-lbl { font-size: 11.5px; color: var(--text-2); }
+.stat-val {
+  font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--text-3); }
+.dot.on { background: var(--green); box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2); }
+
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.search-input {
+  flex: 1; min-width: 160px; max-width: 260px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 12px; color: var(--text); font-size: 13px; outline: none;
+  transition: border-color 0.15s;
+}
+.search-input:focus { border-color: var(--primary); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+  cursor: pointer; transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.btn:hover { background: var(--card-hover); border-color: var(--border-strong); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { color: var(--red); }
+.btn.danger:hover { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.3); }
+.btn.sm { padding: 4px 9px; font-size: 11.5px; border-radius: 6px; }
+
+/* Node Grid */
+.node-grid-wrap { flex: 1; overflow-y: auto; padding-right: 2px; }
+.node-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 12px;
+}
+.node-card {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 13px 14px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  display: flex; flex-direction: column; gap: 9px;
+}
+.node-card:hover { border-color: var(--border-strong); background: var(--card-hover); transform: translateY(-1px); }
+.node-card.active { border: 1.5px solid var(--primary); background: var(--primary-card); }
+.node-card.active::after {
+  content: ""; position: absolute; right: 10px; top: 10px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--primary);
+}
+.node-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 12px; }
+.node-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chip {
+  font-size: 11px; padding: 2px 7px; border-radius: 5px;
+  background: var(--chip-bg); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 155px;
+}
+.lat {
+  font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  cursor: pointer; padding: 2px 6px; border-radius: 5px;
+}
+.lat:hover { background: var(--chip-bg); }
+.lat.good { color: var(--green); }
+.lat.warn { color: var(--yellow); }
+.lat.bad { color: var(--red); }
+.lat.idle { color: var(--text-3); }
+
+.node-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding-top: 6px; border-top: 1px solid var(--border);
+}
+.node-actions-right { display: flex; gap: 4px; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner {
+  display: inline-block; width: 12px; height: 12px;
+  border: 2px solid var(--border-strong); border-top-color: var(--primary);
+  border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle;
+}
+
+/* Logs */
+.log-box {
+  flex: 1; background: var(--log-bg); color: var(--log-text);
+  border-radius: 10px; border: 1px solid var(--border);
+  padding: 12px 14px; overflow-y: auto;
+  font-family: "Cascadia Mono", "Consolas", monospace; font-size: 12px; line-height: 1.55;
+  user-select: text;
+}
+.log-line { display: flex; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.03); }
+.log-ts { color: #64748b; flex-shrink: 0; }
+.log-lvl { font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 4px; flex-shrink: 0; height: 18px; line-height: 18px; }
+.lvl-INFO { background: rgba(59,130,246,0.2); color: #60a5fa; }
+.lvl-WARN { background: rgba(234,179,8,0.2); color: #facc15; }
+.lvl-ERROR { background: rgba(239,68,68,0.2); color: #f87171; }
+.log-msg { word-break: break-all; }
+
+/* Settings */
+.settings-list { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.setting-card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 18px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.setting-card h3 { font-size: 13.5px; color: var(--primary); font-weight: 600; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.setting-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.seg { display: inline-flex; background: var(--chip-bg); padding: 3px; border-radius: 8px; gap: 2px; }
+.seg button {
+  border: none; background: transparent; color: var(--text-2);
+  padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer;
+}
+.seg button.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+/* Modal */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.45); backdrop-filter: blur(2px);
+  display: none; align-items: center; justify-content: center; z-index: 50;
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  width: 460px; max-width: 92vw; background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; padding: 20px; box-shadow: 0 18px 48px rgba(0,0,0,0.3);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.modal h3 { font-size: 16px; font-weight: 700; }
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field label { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.field input, .field select, .field textarea {
+  background: var(--input-bg); border: 1px solid var(--border-strong); border-radius: 8px;
+  padding: 8px 10px; color: var(--text); font-size: 13px; outline: none; font-family: inherit;
+}
+.field input:focus, .field textarea:focus { border-color: var(--primary); }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.empty-state {
+  grid-column: 1 / -1; text-align: center; padding: 48px 20px;
+  color: var(--text-2); font-size: 13.5px;
+  background: var(--card); border: 1px dashed var(--border-strong); border-radius: 10px;
+}
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/></svg>
+      </div>
+      <div><span class="brand-name">LumenTLS</span><span class="brand-ver">v2</span></div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="proxies">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        代理节点
+      </button>
+      <button class="nav-item" data-page="logs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        实时日志
+      </button>
+      <button class="nav-item" data-page="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.09H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        全局设置
+      </button>
+    </nav>
+
+    <div class="side-footer">
+      <div class="traffic-box">
+        <div class="traffic-col"><span class="traffic-lbl">上行</span><span class="traffic-val" id="txRate">0 B/s</span></div>
+        <div class="traffic-col" style="text-align:right"><span class="traffic-lbl">下行</span><span class="traffic-val" id="rxRate">0 B/s</span></div>
+      </div>
+      <div class="sysproxy-row">
+        <span>系统代理</span>
+        <label class="switch"><input type="checkbox" id="sysProxyToggle"><span class="slider"></span></label>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- Proxies Page -->
+    <section id="page-proxies" class="page active">
+      <div class="page-header">
+        <h1 class="page-title">代理节点</h1>
+        <div class="toolbar">
+          <input id="searchBox" class="search-input" placeholder="搜索节点名称 / IP / SNI..." />
+          <button class="btn" id="btnPingAll">一键测速</button>
+          <button class="btn" id="btnImport">导入链接</button>
+          <button class="btn primary" id="btnAdd">+ 新建节点</button>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-card">
+          <span class="stat-lbl">当前连接</span>
+          <span class="stat-val"><span class="dot" id="connDot"></span><span id="connName">未连接</span></span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-lbl">当前延迟</span>
+          <span class="stat-val" id="connLat">-- ms</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-lbl">混合监听 (HTTP + SOCKS5)</span>
+          <span class="stat-val" id="connLocal">127.0.0.1:10808</span>
+        </div>
+      </div>
+
+      <div class="node-grid-wrap">
+        <div class="node-grid" id="nodeGrid"></div>
+      </div>
+    </section>
+
+    <!-- Logs Page -->
+    <section id="page-logs" class="page">
+      <div class="page-header">
+        <h1 class="page-title">实时日志</h1>
+        <div class="toolbar">
+          <input id="logFilter" class="search-input" placeholder="过滤关键字..." />
+          <button class="btn" id="btnPauseLog">暂停滚动</button>
+          <button class="btn" id="btnClearLog">清空日志</button>
+        </div>
+      </div>
+      <div class="log-box" id="logBox"></div>
+    </section>
+
+    <!-- Settings Page -->
+    <section id="page-settings" class="page">
+      <div class="page-header">
+        <h1 class="page-title">全局设置</h1>
+      </div>
+      <div class="settings-list">
+        <div class="setting-card">
+          <h3>外观主题</h3>
+          <div class="setting-row">
+            <div>
+              <div>界面主题模式</div>
+              <div class="setting-desc">支持浅色、深色或自动跟随 Windows 系统外观</div>
+            </div>
+            <div class="seg" id="themeSeg">
+              <button data-theme="light">浅色</button>
+              <button data-theme="dark">深色</button>
+              <button data-theme="system" class="active">跟随系统</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-card">
+          <h3>代理与监听</h3>
+          <div class="setting-row">
+            <div>
+              <div>连接时自动开启系统代理</div>
+              <div class="setting-desc">自动配置 Windows HTTP/HTTPS/SOCKS5 系统代理，退出时恢复</div>
+            </div>
+            <label class="switch"><input type="checkbox" id="settingsSysProxy"><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div>默认本地监听地址</div>
+              <div class="setting-desc">单端口同时支持 HTTP CONNECT 与 SOCKS5</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <input id="defaultLocalInput" class="search-input" style="width:170px" />
+              <button class="btn primary sm" id="btnSaveLocal">保存</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Node Edit Modal -->
+  <div class="modal-backdrop" id="nodeModal">
+    <div class="modal">
+      <h3 id="modalTitle">新建节点</h3>
+      <input type="hidden" id="mId" />
+      <div class="field"><label>节点名称</label><input id="mName" placeholder="例如：美国硅谷-微软SNI" /></div>
+      <div class="field"><label>服务器地址 (IP:端口)</label><input id="mRemote" placeholder="例如：1.2.3.4:443" /></div>
+      <div class="field"><label>伪装目标 SNI</label><input id="mSni" placeholder="learn.microsoft.com" /></div>
+      <div class="field"><label>X25519 公钥 (Hex)</label><input id="mPub" /></div>
+      <div class="field"><label>ShortID (Hex)</label><input id="mSid" /></div>
+      <div class="field"><label>uTLS 浏览器指纹</label>
+        <select id="mFp">
+          <option value="chrome">chrome (推荐)</option>
+          <option value="firefox">firefox</option>
+          <option value="edge">edge</option>
+          <option value="ios">ios</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="mCancel">取消</button>
+        <button class="btn primary" id="mSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Modal -->
+  <div class="modal-backdrop" id="importModal">
+    <div class="modal">
+      <h3>导入 lumentls:// 节点链接</h3>
+      <div class="field">
+        <label>支持粘贴单条或多行批量导入</label>
+        <textarea id="importText" rows="5" placeholder="lumentls://..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="iCancel">取消</button>
+        <button class="btn primary" id="iConfirm">导入</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const TOKEN = window.__TOKEN__ || "";
+let state = { nodes: [], activeId: "", autoSysProxy: true, defaultLocal: "127.0.0.1:10808", theme: "system", latencies: {}, testing: {} };
+let logs = [];
+let pauseLog = false;
+
+async function api(path, method = "GET", body = null) {
+  const opts = { method, headers: { "X-Token": TOKEN, "Content-Type": "application/json" } };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(path, opts);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+function fmtRate(bps) {
+  if (bps < 1024) return bps + " B/s";
+  if (bps < 1048576) return (bps / 1024).toFixed(1) + " KB/s";
+  return (bps / 1048576).toFixed(2) + " MB/s";
+}
+
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t || "system";
+  document.querySelectorAll("#themeSeg button").forEach(b => b.classList.toggle("active", b.dataset.theme === t));
+}
+
+function render() {
+  applyTheme(state.theme);
+  document.getElementById("sysProxyToggle").checked = !!state.autoSysProxy;
+  document.getElementById("settingsSysProxy").checked = !!state.autoSysProxy;
+  document.getElementById("defaultLocalInput").value = state.defaultLocal || "127.0.0.1:10808";
+  document.getElementById("connLocal").textContent = state.defaultLocal || "127.0.0.1:10808";
+
+  const activeNode = (state.nodes || []).find(n => n.id === state.activeId);
+  const dot = document.getElementById("connDot");
+  if (activeNode) {
+    dot.classList.add("on");
+    document.getElementById("connName").textContent = activeNode.name;
+    const ms = state.latencies[activeNode.id];
+    document.getElementById("connLat").textContent = ms !== undefined ? (ms >= 0 ? ms + " ms" : "超时") : "-- ms";
+  } else {
+    dot.classList.remove("on");
+    document.getElementById("connName").textContent = "未连接";
+    document.getElementById("connLat").textContent = "-- ms";
+  }
+
+  const q = document.getElementById("searchBox").value.trim().toLowerCase();
+  const grid = document.getElementById("nodeGrid");
+  const filtered = (state.nodes || []).filter(n =>
+    !q || n.name.toLowerCase().includes(q) || n.remote_addr.toLowerCase().includes(q) || n.server_name.toLowerCase().includes(q)
+  );
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="empty-state">暂无匹配节点，点击右上角「导入链接」或「+ 新建节点」添加服务器。</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(n => {
+    const isAct = n.id === state.activeId;
+    const ms = state.latencies[n.id];
+    let latHtml = `<span class="lat idle" onclick="event.stopPropagation();pingOne('${n.id}')">-- ms</span>`;
+    if (state.testing[n.id]) {
+      latHtml = `<span class="lat idle"><span class="spinner"></span></span>`;
+    } else if (ms !== undefined) {
+      const cls = ms < 0 ? "bad" : (ms < 100 ? "good" : (ms < 300 ? "warn" : "bad"));
+      latHtml = `<span class="lat ${cls}" onclick="event.stopPropagation();pingOne('${n.id}')">${ms >= 0 ? ms + " ms" : "超时"}</span>`;
+    }
+    return `
+      <div class="node-card ${isAct ? "active" : ""}" onclick="toggleConnect('${n.id}')">
+        <div class="node-top">
+          <div class="node-name" title="${esc(n.name)}">${esc(n.name)}</div>
+        </div>
+        <div class="node-mid">
+          <span class="chip" title="${esc(n.remote_addr)}">LumenTLS · ${esc(n.server_name)}</span>
+          ${latHtml}
+        </div>
+        <div class="node-actions" onclick="event.stopPropagation()">
+          <button class="btn sm ${isAct ? "danger" : "primary"}" onclick="toggleConnect('${n.id}')">${isAct ? "断开" : "连接"}</button>
+          <div class="node-actions-right">
+            <button class="btn sm" onclick="openEdit('${n.id}')">编辑</button>
+            <button class="btn sm" onclick="copyUri('${n.id}')">复制</button>
+            <button class="btn sm danger" onclick="delNode('${n.id}')">删除</button>
+          </div>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+function esc(s) { return (s || "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function refresh() {
+  const s = await api("/api/state");
+  state = { ...state, ...s, latencies: { ...state.latencies, ...(s.latencies || {}) } };
+  render();
+}
+
+async function toggleConnect(id) {
+  if (state.activeId === id) {
+    await api("/api/disconnect", "POST");
+  } else {
+    await api("/api/connect", "POST", { id });
+  }
+  await refresh();
+}
+
+async function pingOne(id) {
+  state.testing[id] = true;
+  render();
+  await api("/api/ping", "POST", { id });
+}
+
+document.getElementById("btnPingAll").onclick = async () => {
+  (state.nodes || []).forEach(n => state.testing[n.id] = true);
+  render();
+  await api("/api/ping", "POST", { id: "" });
+};
+
+function openEdit(id) {
+  const n = (state.nodes || []).find(x => x.id === id);
+  document.getElementById("modalTitle").textContent = n ? "编辑节点" : "新建节点";
+  document.getElementById("mId").value = n ? n.id : "";
+  document.getElementById("mName").value = n ? n.name : "";
+  document.getElementById("mRemote").value = n ? n.remote_addr : "";
+  document.getElementById("mSni").value = n ? n.server_name : "learn.microsoft.com";
+  document.getElementById("mPub").value = n ? n.public_key : "";
+  document.getElementById("mSid").value = n ? n.short_id : "";
+  document.getElementById("mFp").value = n ? (n.fingerprint || "chrome") : "chrome";
+  document.getElementById("nodeModal").classList.add("open");
+}
+
+document.getElementById("btnAdd").onclick = () => openEdit("");
+document.getElementById("mCancel").onclick = () => document.getElementById("nodeModal").classList.remove("open");
+document.getElementById("mSave").onclick = async () => {
+  await api("/api/nodes", "POST", {
+    id: document.getElementById("mId").value,
+    name: document.getElementById("mName").value,
+    remote_addr: document.getElementById("mRemote").value,
+    server_name: document.getElementById("mSni").value,
+    public_key: document.getElementById("mPub").value,
+    short_id: document.getElementById("mSid").value,
+    fingerprint: document.getElementById("mFp").value
+  });
+  document.getElementById("nodeModal").classList.remove("open");
+  await refresh();
+};
+
+document.getElementById("btnImport").onclick = () => {
+  document.getElementById("importText").value = "";
+  document.getElementById("importModal").classList.add("open");
+};
+document.getElementById("iCancel").onclick = () => document.getElementById("importModal").classList.remove("open");
+document.getElementById("iConfirm").onclick = async () => {
+  await api("/api/import", "POST", { text: document.getElementById("importText").value });
+  document.getElementById("importModal").classList.remove("open");
+  await refresh();
+};
+
+async function delNode(id) {
+  await api("/api/nodes/delete", "POST", { id });
+  await refresh();
+}
+
+async function copyUri(id) {
+  const res = await api("/api/share?id=" + encodeURIComponent(id));
+  await navigator.clipboard.writeText(res.uri);
+}
+
+document.querySelectorAll(".nav-item").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".nav-item").forEach(x => x.classList.remove("active"));
+    document.querySelectorAll(".page").forEach(x => x.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("page-" + btn.dataset.page).classList.add("active");
+  };
+});
+
+document.getElementById("searchBox").oninput = render;
+
+async function setSysProxy(v) {
+  await api("/api/settings", "POST", { autoSysProxy: v });
+  await refresh();
+}
+document.getElementById("sysProxyToggle").onchange = e => setSysProxy(e.target.checked);
+document.getElementById("settingsSysProxy").onchange = e => setSysProxy(e.target.checked);
+
+document.querySelectorAll("#themeSeg button").forEach(b => {
+  b.onclick = async () => {
+    await api("/api/settings", "POST", { theme: b.dataset.theme });
+    await refresh();
+  };
+});
+
+document.getElementById("btnSaveLocal").onclick = async () => {
+  await api("/api/settings", "POST", { defaultLocal: document.getElementById("defaultLocalInput").value });
+  await refresh();
+};
+
+function renderLogs() {
+  const q = document.getElementById("logFilter").value.trim().toLowerCase();
+  const box = document.getElementById("logBox");
+  const list = logs.filter(l => !q || l.msg.toLowerCase().includes(q));
+  box.innerHTML = list.map(l =>
+    `<div class="log-line"><span class="log-ts">${esc(l.ts)}</span><span class="log-lvl lvl-${l.lvl}">${l.lvl}</span><span class="log-msg">${esc(l.msg)}</span></div>`
+  ).join("");
+  if (!pauseLog) box.scrollTop = box.scrollHeight;
+}
+document.getElementById("logFilter").oninput = renderLogs;
+document.getElementById("btnClearLog").onclick = () => { logs = []; renderLogs(); };
+document.getElementById("btnPauseLog").onclick = e => {
+  pauseLog = !pauseLog;
+  e.target.textContent = pauseLog ? "恢复滚动" : "暂停滚动";
+};
+
+function startEvents() {
+  const es = new EventSource("/api/events?token=" + encodeURIComponent(TOKEN));
+  es.onmessage = ev => {
+    const d = JSON.parse(ev.data);
+    if (d.type === "log") {
+      logs.push(d);
+      if (logs.length > 500) logs.shift();
+      renderLogs();
+    } else if (d.type === "ping") {
+      delete state.testing[d.id];
+      state.latencies[d.id] = d.ms;
+      render();
+    } else if (d.type === "rate") {
+      document.getElementById("txRate").textContent = fmtRate(d.tx || 0);
+      document.getElementById("rxRate").textContent = fmtRate(d.rx || 0);
+    }
+  };
+}
+
+refresh().then(startEvents);
+</script>
+</body>
+</html>
