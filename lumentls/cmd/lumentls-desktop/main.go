@@ -171,7 +171,43 @@ func newApp() *App {
 	a.load()
 	log.SetOutput(io.MultiWriter(os.Stderr, lw))
 	log.Printf("[LumenTLS][Desktop] LumenTLS v2 客户端已就绪 (本地默认监听: %s, 已加载节点: %d)", a.store.DefaultLocal, len(a.store.Nodes))
+	go a.rateLoop()
 	return a
+}
+
+func (a *App) rateLoop() {
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+	var lastLP *proxy.LocalProxy
+	var lastTx, lastRx int64
+	for range ticker.C {
+		a.mu.Lock()
+		lp := a.localProxy
+		a.mu.Unlock()
+		if lp == nil {
+			lastLP = nil
+			lastTx, lastRx = 0, 0
+			a.bc.send(map[string]any{"type": "rate", "tx": int64(0), "rx": int64(0)})
+			continue
+		}
+		curTx, curRx := lp.Stats()
+		if lp != lastLP {
+			lastLP = lp
+			lastTx, lastRx = curTx, curRx
+			a.bc.send(map[string]any{"type": "rate", "tx": int64(0), "rx": int64(0)})
+			continue
+		}
+		txRate := curTx - lastTx
+		rxRate := curRx - lastRx
+		if txRate < 0 {
+			txRate = 0
+		}
+		if rxRate < 0 {
+			rxRate = 0
+		}
+		lastTx, lastRx = curTx, curRx
+		a.bc.send(map[string]any{"type": "rate", "tx": txRate, "rx": rxRate})
+	}
 }
 
 func (a *App) load() {

@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"lumentls/internal/mux"
 )
@@ -23,6 +25,12 @@ type LocalProxy struct {
 	listenAddr string
 	opener     StreamOpener
 	ln         net.Listener
+	txBytes    atomic.Int64
+	rxBytes    atomic.Int64
+}
+
+func (lp *LocalProxy) Stats() (tx, rx int64) {
+	return lp.txBytes.Load(), lp.rxBytes.Load()
 }
 
 func NewLocalProxy(listenAddr string, opener StreamOpener) *LocalProxy {
@@ -141,7 +149,7 @@ func (lp *LocalProxy) handleSOCKS5(conn net.Conn, br *bufio.Reader) {
 	}
 	defer st.Close()
 	_, _ = conn.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
-	pipeConns(conn, br, st)
+	lp.pipeConns(conn, br, st, fmt.Sprintf("SOCKS5 %s:%d", host, port))
 }
 
 func (lp *LocalProxy) handleHTTP(conn net.Conn, br *bufio.Reader) {
@@ -164,7 +172,7 @@ func (lp *LocalProxy) handleHTTP(conn net.Conn, br *bufio.Reader) {
 		}
 		defer st.Close()
 		_, _ = conn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
-		pipeConns(conn, br, st)
+		lp.pipeConns(conn, br, st, fmt.Sprintf("HTTPS %s:%d", host, p))
 		return
 	}
 
@@ -176,6 +184,7 @@ func (lp *LocalProxy) handleHTTP(conn net.Conn, br *bufio.Reader) {
 	p, _ := strconv.Atoi(portStr)
 	st, err := lp.opener.OpenStream(host, uint16(p))
 	if err != nil {
+		log.Printf("[LumenTLS][Proxy] HTTP -> %s:%d failed: %v", host, p, err)
 		_, _ = conn.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
 		return
 	}
@@ -185,33 +194,64 @@ func (lp *LocalProxy) handleHTTP(conn net.Conn, br *bufio.Reader) {
 	if err := req.Write(st); err != nil {
 		return
 	}
-	pipeConns(conn, br, st)
+	lp.pipeConns(conn, br, st, fmt.Sprintf("HTTP %s:%d", host, p))
 }
 
-func pipeConns(local net.Conn, br *bufio.Reader, st *mux.Stream) {
+type countingWriter struct {
+	w       io.Writer
+	connCnt *atomic.Int64
+	totCnt  *atomic.Int64
+}
+
+func (cw *countingWriter) Write(p []byte) (int, error) {
+	n, err := cw.w.Write(p)
+	if n > 0 {
+		cw.connCnt.Add(int64(n))
+		cw.totCnt.Add(int64(n))
+	}
+	return n, err
+}
+
+func fmtBytes(b int64) string {
+	switch {
+	case b < 1024:
+		return fmt.Sprintf("%d B", b)
+	case b < 1024*1024:
+		return fmt.Sprintf("%.1f KB", float64(b)/1024)
+	default:
+		return fmt.Sprintf("%.2f MB", float64(b)/(1024*1024))
+	}
+}
+
+func (lp *LocalProxy) pipeConns(local net.Conn, br *bufio.Reader, st *mux.Stream, label string) {
+	start := time.Now()
+	log.Printf("[LumenTLS][Traffic] -> %s", label)
+	var connTx, connRx atomic.Int64
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
+		cw := &countingWriter{w: st, connCnt: &connTx, totCnt: &lp.txBytes}
 		if br.Buffered() > 0 {
 			buf := make([]byte, br.Buffered())
 			n, _ := br.Read(buf)
 			if n > 0 {
-				_, _ = st.Write(buf[:n])
+				_, _ = cw.Write(buf[:n])
 			}
 		}
 		buf := make([]byte, 64*1024)
-		_, _ = io.CopyBuffer(st, local, buf)
+		_, _ = io.CopyBuffer(cw, local, buf)
 		_ = st.Close()
 	}()
 	go func() {
 		defer wg.Done()
+		cw := &countingWriter{w: local, connCnt: &connRx, totCnt: &lp.rxBytes}
 		buf := make([]byte, 64*1024)
-		_, _ = io.CopyBuffer(local, st, buf)
+		_, _ = io.CopyBuffer(cw, st, buf)
 		if tc, ok := local.(*net.TCPConn); ok {
 			_ = tc.CloseWrite()
 		}
 	}()
 	wg.Wait()
-	_ = fmt.Sprintf("")
+	log.Printf("[LumenTLS][Traffic] <- %s | ↑%s ↓%s (%dms)", label, fmtBytes(connTx.Load()), fmtBytes(connRx.Load()), time.Since(start).Milliseconds())
 }
