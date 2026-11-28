@@ -503,7 +503,7 @@ body {
 
 <script>
 const TOKEN = window.__TOKEN__ || "";
-let state = { nodes: [], activeId: "", autoSysProxy: true, defaultLocal: "127.0.0.1:10808", theme: "system", latencies: {}, testing: {} };
+let state = { nodes: [], activeId: "", autoSysProxy: true, defaultLocal: "127.0.0.1:10808", theme: "system", latencies: {}, speeds: {}, testing: {} };
 let logs = [];
 let pauseLog = false;
 
@@ -539,7 +539,8 @@ function render() {
     dot.classList.add("on");
     document.getElementById("connName").textContent = activeNode.name;
     const ms = state.latencies[activeNode.id];
-    document.getElementById("connLat").textContent = ms !== undefined ? (ms >= 0 ? ms + " ms" : "超时") : "-- ms";
+    const mbps = state.speeds[activeNode.id] || 0;
+    document.getElementById("connLat").textContent = ms !== undefined ? (ms >= 0 ? (mbps > 0 ? `${ms} ms · ${mbps.toFixed(1)} Mbps` : `${ms} ms`) : "超时") : "-- ms";
   } else {
     dot.classList.remove("on");
     document.getElementById("connName").textContent = "未连接";
@@ -560,12 +561,14 @@ function render() {
   grid.innerHTML = filtered.map(n => {
     const isAct = n.id === state.activeId;
     const ms = state.latencies[n.id];
+    const mbps = state.speeds[n.id] || 0;
     let latHtml = `<span class="lat idle" onclick="event.stopPropagation();pingOne('${n.id}')">-- ms</span>`;
     if (state.testing[n.id]) {
       latHtml = `<span class="lat idle"><span class="spinner"></span></span>`;
     } else if (ms !== undefined) {
-      const cls = ms < 0 ? "bad" : (ms < 100 ? "good" : (ms < 300 ? "warn" : "bad"));
-      latHtml = `<span class="lat ${cls}" onclick="event.stopPropagation();pingOne('${n.id}')">${ms >= 0 ? ms + " ms" : "超时"}</span>`;
+      const cls = ms < 0 ? "bad" : (ms < 150 ? "good" : (ms < 350 ? "warn" : "bad"));
+      const txt = ms >= 0 ? (mbps > 0 ? `${ms} ms · ${mbps.toFixed(1)} Mbps` : `${ms} ms`) : "超时";
+      latHtml = `<span class="lat ${cls}" onclick="event.stopPropagation();pingOne('${n.id}')">${txt}</span>`;
     }
     return `
       <div class="node-card ${isAct ? "active" : ""}" onclick="toggleConnect('${n.id}')">
@@ -592,7 +595,7 @@ function esc(s) { return (s || "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 
 async function refresh() {
   const s = await api("/api/state");
-  state = { ...state, ...s, latencies: { ...state.latencies, ...(s.latencies || {}) } };
+  state = { ...state, ...s, latencies: { ...state.latencies, ...(s.latencies || {}) }, speeds: { ...state.speeds, ...(s.speeds || {}) } };
   render();
 }
 
@@ -724,6 +727,7 @@ function startEvents() {
     } else if (d.type === "ping") {
       delete state.testing[d.id];
       state.latencies[d.id] = d.ms;
+      state.speeds[d.id] = d.mbps || 0;
       render();
     } else if (d.type === "rate") {
       document.getElementById("txRate").textContent = fmtRate(d.tx || 0);

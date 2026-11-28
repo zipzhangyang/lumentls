@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,7 @@ import (
 	webview2 "github.com/jchv/go-webview2"
 
 	"lumentls/internal/config"
+	"lumentls/internal/mux"
 	"lumentls/internal/proxy"
 	"lumentls/internal/transport"
 )
@@ -104,6 +107,8 @@ type App struct {
 	storePath string
 	store     DesktopStore
 	latencies map[string]int
+	speeds    map[string]float64
+	pingSem   chan struct{}
 	token     string
 	bc        *sseBroadcaster
 
@@ -121,6 +126,8 @@ func newApp() *App {
 	a := &App{
 		storePath: filepath.Join(dir, "desktop.json"),
 		latencies: make(map[string]int),
+		speeds:    make(map[string]float64),
+		pingSem:   make(chan struct{}, 1),
 		token:     hex.EncodeToString(tb),
 		bc:        newBroadcaster(),
 		store: DesktopStore{
@@ -215,19 +222,110 @@ func (a *App) connectNode(id string) error {
 
 func (a *App) pingNode(n Node) {
 	go func() {
-		start := time.Now()
-		c, err := net.DialTimeout("tcp", n.RemoteAddr, 2500*time.Millisecond)
+		a.pingSem <- struct{}{}
+		defer func() { <-a.pingSem }()
+
 		ms := -1
-		if err == nil {
-			ms = int(time.Since(start).Milliseconds())
-			_ = c.Close()
+		mbps := 0.0
+
+		cfg := &config.Config{
+			Mode:        "client",
+			RemoteAddr:  n.RemoteAddr,
+			ServerName:  n.ServerName,
+			PublicKey:   n.PublicKey,
+			ShortID:     n.ShortID,
+			Fingerprint: n.Fingerprint,
 		}
-		a.mu.Lock()
-		a.latencies[n.ID] = ms
-		a.mu.Unlock()
-		a.bc.send(map[string]any{"type": "ping", "id": n.ID, "ms": ms})
+		cfg.ApplyDefaults()
+
+		sess, err := transport.DialSession(cfg)
+		if err != nil {
+			log.Printf("[LumenTLS][SpeedTest] 节点 %s 握手失败: %v", n.Name, err)
+			a.savePingResult(n.ID, ms, mbps)
+			return
+		}
+		defer func() { _ = sess.Close() }()
+
+		tr := &http.Transport{
+			DisableKeepAlives: false,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				host, portStr, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				portNum, err := strconv.Atoi(portStr)
+				if err != nil || portNum <= 0 || portNum > 65535 {
+					return nil, fmt.Errorf("invalid port: %s", portStr)
+				}
+				st, err := sess.OpenStream(transport.EncodeOpenMeta(host, uint16(portNum)))
+				if err != nil {
+					return nil, err
+				}
+				return &streamConn{Stream: st}, nil
+			},
+		}
+		client := &http.Client{Transport: tr, Timeout: 6 * time.Second}
+
+		// 1. Real end-to-end latency through the LumenTLS tunnel
+		latStart := time.Now()
+		reqLat, _ := http.NewRequest("GET", "http://cp.cloudflare.com/generate_204", nil)
+		respLat, err := client.Do(reqLat)
+		if err != nil {
+			log.Printf("[LumenTLS][SpeedTest] 节点 %s 延迟测试失败: %v", n.Name, err)
+			a.savePingResult(n.ID, ms, mbps)
+			return
+		}
+		_, _ = io.Copy(io.Discard, respLat.Body)
+		_ = respLat.Body.Close()
+		ms = int(time.Since(latStart).Milliseconds())
+
+		// 2. Real download throughput test (up to 5 MB or 4s)
+		dlCtx, cancel := context.WithTimeout(context.Background(), 4500*time.Millisecond)
+		defer cancel()
+		reqDL, _ := http.NewRequestWithContext(dlCtx, "GET", "http://speed.cloudflare.com/__down?bytes=5242880", nil)
+		dlStart := time.Now()
+		respDL, err := client.Do(reqDL)
+		if err == nil {
+			buf := make([]byte, 32*1024)
+			var total int64
+			for {
+				nr, rErr := respDL.Body.Read(buf)
+				if nr > 0 {
+					total += int64(nr)
+				}
+				if rErr != nil || time.Since(dlStart) >= 4*time.Second {
+					break
+				}
+			}
+			_ = respDL.Body.Close()
+			elapsed := time.Since(dlStart).Seconds()
+			if elapsed > 0 && total > 0 {
+				mbps = float64(total) * 8 / elapsed / 1e6
+			}
+		}
+
+		log.Printf("[LumenTLS][SpeedTest] 节点 %s: 延迟 %d ms, 下载 %.1f Mbps", n.Name, ms, mbps)
+		a.savePingResult(n.ID, ms, mbps)
 	}()
 }
+
+func (a *App) savePingResult(id string, ms int, mbps float64) {
+	a.mu.Lock()
+	a.latencies[id] = ms
+	a.speeds[id] = mbps
+	a.mu.Unlock()
+	a.bc.send(map[string]any{"type": "ping", "id": id, "ms": ms, "mbps": mbps})
+}
+
+type streamConn struct {
+	*mux.Stream
+}
+
+func (c *streamConn) LocalAddr() net.Addr                { return &net.TCPAddr{} }
+func (c *streamConn) RemoteAddr() net.Addr               { return &net.TCPAddr{} }
+func (c *streamConn) SetDeadline(t time.Time) error      { return nil }
+func (c *streamConn) SetReadDeadline(t time.Time) error  { return nil }
+func (c *streamConn) SetWriteDeadline(t time.Time) error { return nil }
 
 func (a *App) auth(r *http.Request) bool {
 	if r.Header.Get("X-Token") == a.token {
@@ -257,6 +355,7 @@ func (a *App) handler() http.Handler {
 			"defaultLocal": a.store.DefaultLocal,
 			"theme":        a.store.Theme,
 			"latencies":    a.latencies,
+			"speeds":       a.speeds,
 		})
 	})
 	mux.HandleFunc("/api/nodes", func(w http.ResponseWriter, r *http.Request) {
