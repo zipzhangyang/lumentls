@@ -75,8 +75,24 @@ func (b *sseBroadcaster) send(v any) {
 	b.mu.Unlock()
 }
 
+type logEntry struct {
+	Ts  string `json:"ts"`
+	Lvl string `json:"lvl"`
+	Msg string `json:"msg"`
+}
+
 type logWriter struct {
-	bc *sseBroadcaster
+	bc      *sseBroadcaster
+	mu      sync.Mutex
+	history []logEntry
+}
+
+func (w *logWriter) Snapshot() []logEntry {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make([]logEntry, len(w.history))
+	copy(out, w.history)
+	return out
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {
@@ -87,16 +103,28 @@ func (w *logWriter) Write(p []byte) (int, error) {
 		}
 		lvl := "INFO"
 		low := strings.ToLower(line)
-		if strings.Contains(low, "error") || strings.Contains(low, "fail") {
+		if strings.Contains(low, "error") || strings.Contains(low, "fail") || strings.Contains(line, "失败") {
 			lvl = "ERROR"
-		} else if strings.Contains(low, "warn") {
+		} else if strings.Contains(low, "warn") || strings.Contains(line, "超时") {
 			lvl = "WARN"
 		}
+		entry := logEntry{
+			Ts:  time.Now().Format("15:04:05"),
+			Lvl: lvl,
+			Msg: line,
+		}
+		w.mu.Lock()
+		w.history = append(w.history, entry)
+		if len(w.history) > 500 {
+			w.history = w.history[len(w.history)-500:]
+		}
+		w.mu.Unlock()
+
 		w.bc.send(map[string]any{
 			"type": "log",
-			"ts":   time.Now().Format("15:04:05"),
-			"lvl":  lvl,
-			"msg":  line,
+			"ts":   entry.Ts,
+			"lvl":  entry.Lvl,
+			"msg":  entry.Msg,
 		})
 	}
 	return len(p), nil
@@ -111,6 +139,7 @@ type App struct {
 	pingSem   chan struct{}
 	token     string
 	bc        *sseBroadcaster
+	logBuf    *logWriter
 
 	pool       *transport.ClientPool
 	localProxy *proxy.LocalProxy
@@ -123,13 +152,16 @@ func newApp() *App {
 	tb := make([]byte, 16)
 	_, _ = rand.Read(tb)
 
+	bc := newBroadcaster()
+	lw := &logWriter{bc: bc}
 	a := &App{
 		storePath: filepath.Join(dir, "desktop.json"),
 		latencies: make(map[string]int),
 		speeds:    make(map[string]float64),
 		pingSem:   make(chan struct{}, 1),
 		token:     hex.EncodeToString(tb),
-		bc:        newBroadcaster(),
+		bc:        bc,
+		logBuf:    lw,
 		store: DesktopStore{
 			AutoSysProxy: true,
 			DefaultLocal: "127.0.0.1:10808",
@@ -137,7 +169,8 @@ func newApp() *App {
 		},
 	}
 	a.load()
-	log.SetOutput(io.MultiWriter(os.Stderr, &logWriter{bc: a.bc}))
+	log.SetOutput(io.MultiWriter(os.Stderr, lw))
+	log.Printf("[LumenTLS][Desktop] LumenTLS v2 客户端已就绪 (本地默认监听: %s, 已加载节点: %d)", a.store.DefaultLocal, len(a.store.Nodes))
 	return a
 }
 
@@ -358,6 +391,7 @@ func (a *App) handler() http.Handler {
 			"theme":        a.store.Theme,
 			"latencies":    a.latencies,
 			"speeds":       a.speeds,
+			"logs":         a.logBuf.Snapshot(),
 		})
 	})
 	mux.HandleFunc("/api/nodes", func(w http.ResponseWriter, r *http.Request) {
@@ -558,11 +592,14 @@ func (a *App) handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			return
 		}
-		ch := make(chan string, 64)
+		_, _ = fmt.Fprintf(w, ": connected\n\n")
+		flusher.Flush()
+		ch := make(chan string, 128)
 		a.bc.mu.Lock()
 		a.bc.clients[ch] = struct{}{}
 		a.bc.mu.Unlock()

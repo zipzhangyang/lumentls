@@ -135,6 +135,7 @@ func (lp *LocalProxy) handleSOCKS5(conn net.Conn, br *bufio.Reader) {
 
 	st, err := lp.opener.OpenStream(host, port)
 	if err != nil {
+		log.Printf("[LumenTLS][Proxy] SOCKS5 -> %s:%d failed: %v", host, port, err)
 		_, _ = conn.Write([]byte{0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}
@@ -157,6 +158,7 @@ func (lp *LocalProxy) handleHTTP(conn net.Conn, br *bufio.Reader) {
 		p, _ := strconv.Atoi(portStr)
 		st, err := lp.opener.OpenStream(host, uint16(p))
 		if err != nil {
+			log.Printf("[LumenTLS][Proxy] CONNECT %s:%d failed: %v", host, p, err)
 			_, _ = conn.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
 			return
 		}

@@ -596,6 +596,10 @@ function esc(s) { return (s || "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 async function refresh() {
   const s = await api("/api/state");
   state = { ...state, ...s, latencies: { ...state.latencies, ...(s.latencies || {}) }, speeds: { ...state.speeds, ...(s.speeds || {}) } };
+  if (logs.length === 0 && Array.isArray(s.logs) && s.logs.length > 0) {
+    logs = s.logs;
+    renderLogs();
+  }
   render();
 }
 
@@ -704,6 +708,10 @@ function renderLogs() {
   const q = document.getElementById("logFilter").value.trim().toLowerCase();
   const box = document.getElementById("logBox");
   const list = logs.filter(l => !q || l.msg.toLowerCase().includes(q));
+  if (list.length === 0) {
+    box.innerHTML = `<div class="log-line" style="color:#64748b">暂无日志，连接节点或测速后将在此实时显示运行日志。</div>`;
+    return;
+  }
   box.innerHTML = list.map(l =>
     `<div class="log-line"><span class="log-ts">${esc(l.ts)}</span><span class="log-lvl lvl-${l.lvl}">${l.lvl}</span><span class="log-msg">${esc(l.msg)}</span></div>`
   ).join("");
